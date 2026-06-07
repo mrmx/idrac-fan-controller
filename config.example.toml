@@ -1,0 +1,29 @@
+[defaults]
+idrac_username = "root"
+fan_speed = 5
+high_fan_speed = 40
+cpu_temperature_threshold = 60
+interpolation_temperature_threshold = 50
+check_interval_seconds = 60
+disable_third_party_pcie_cooling_response = false
+keep_third_party_pcie_cooling_response_state_on_exit = false
+
+[[hosts]]
+name = "local-server"
+idrac_host = "local"
+
+[[hosts]]
+name = "rack-server-1"
+idrac_host = "192.0.2.10"
+idrac_username = "root"
+idrac_password = "change-me"
+
+[[hosts]]
+name = "rack-server-2"
+idrac_host = "192.0.2.11"
+idrac_password = "change-me"
+fan_speed = 8
+high_fan_speed = 45
+cpu_temperature_threshold = 65
+interpolation_temperature_threshold = 45
+

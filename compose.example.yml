@@ -1,0 +1,21 @@
+services:
+  idrac-fan-controller:
+    build: .
+    image: ghcr.io/mrmx/idrac-fan-controller:latest
+    container_name: idrac-fan-controller
+    restart: unless-stopped
+    command: ["run", "--config", "/config/config.toml", "--apply"]
+    volumes:
+      - ./config.toml:/config/config.toml:ro
+
+  idrac-fan-controller-local:
+    build: .
+    image: ghcr.io/mrmx/idrac-fan-controller:latest
+    container_name: idrac-fan-controller-local
+    restart: unless-stopped
+    profiles: ["local-ipmi"]
+    command: ["run", "--config", "/config/config.toml", "--apply"]
+    volumes:
+      - ./config.toml:/config/config.toml:ro
+    devices:
+      - /dev/ipmi0:/dev/ipmi0:rw
