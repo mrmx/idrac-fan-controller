@@ -47,6 +47,38 @@ class ConfigTest(unittest.TestCase):
         self.assertTrue(config.disable_third_party_pcie_cooling_response)
         self.assertTrue(config.keep_third_party_pcie_cooling_response_state_on_exit)
 
+    def test_single_host_env_remains_single(self) -> None:
+        app = AppConfig.from_env({"IDRAC_HOST": "192.0.2.10"})
+        self.assertEqual(len(app.hosts), 1)
+        self.assertEqual(app.hosts[0].idrac_host, "192.0.2.10")
+
+    def test_loads_multi_host_from_indexed_env(self) -> None:
+        app = AppConfig.from_env(
+            {
+                "IDRAC_USERNAME": "fan_controller",
+                "FAN_SPEED": "10",
+                "CPU_TEMPERATURE_THRESHOLD": "80",
+                "IDRAC_HOST_1": "10.0.90.170",
+                "IDRAC_NAME_1": "R720XD",
+                "IDRAC_PASSWORD_1": "a",
+                "IDRAC_HOST_2": "10.0.90.171",
+                "IDRAC_NAME_2": "R740XD",
+                "IDRAC_PASSWORD_2": "b",
+                "FAN_SPEED_2": "8",
+            }
+        )
+        self.assertEqual([h.name for h in app.hosts], ["R720XD", "R740XD"])
+        # Shared default applies to both; the _2 suffix overrides only host 2.
+        self.assertEqual(app.get_host("R720XD").fan_speed, FanSpeed(10))
+        self.assertEqual(app.get_host("R740XD").fan_speed, FanSpeed(8))
+        self.assertEqual(app.get_host("R720XD").cpu_temperature_threshold, 80)
+        self.assertEqual(app.get_host("R740XD").cpu_temperature_threshold, 80)
+        self.assertEqual(app.get_host("R740XD").idrac_password, "b")
+
+    def test_indexed_host_name_defaults_to_host(self) -> None:
+        app = AppConfig.from_env({"IDRAC_HOST_1": "10.0.0.5", "IDRAC_HOST_2": "10.0.0.6"})
+        self.assertEqual([h.name for h in app.hosts], ["10.0.0.5", "10.0.0.6"])
+
     def test_equal_temperature_thresholds_disable_interpolation(self) -> None:
         config = ControllerConfig.from_env(
             {

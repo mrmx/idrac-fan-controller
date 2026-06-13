@@ -5,6 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from os import environ
 from pathlib import Path
+import re
 import tomllib
 from typing import Mapping
 
@@ -12,6 +13,23 @@ from .fan_speed import FanSpeed
 
 
 DEFAULT_CONFIG_PATH = Path("/config/config.toml")
+
+# Env keys that may be shared across all hosts (as a default) or overridden per
+# host with a `_<N>` suffix. IDRAC_HOST/IDRAC_NAME are handled separately because
+# the host is the per-host key and the name must stay unique.
+_SHARED_ENV_KEYS = (
+    "IDRAC_USERNAME",
+    "IDRAC_PASSWORD",
+    "FAN_SPEED",
+    "HIGH_FAN_SPEED",
+    "CPU_TEMPERATURE_THRESHOLD",
+    "CPU_TEMPERATURE_THRESHOLD_FOR_FAN_SPEED_INTERPOLATION",
+    "CHECK_INTERVAL",
+    "MAX_FAN_SPEED_STEP",
+    "SAFETY_HYSTERESIS",
+    "DISABLE_THIRD_PARTY_PCIE_CARD_DELL_DEFAULT_COOLING_RESPONSE",
+    "KEEP_THIRD_PARTY_PCIE_CARD_COOLING_RESPONSE_STATE_ON_EXIT",
+)
 TRUE_VALUES = {"1", "true", "yes", "y", "on"}
 FALSE_VALUES = {"0", "false", "no", "n", "off"}
 
@@ -191,6 +209,26 @@ class ControllerConfig:
         return self.interpolation_temperature_threshold < self.cpu_temperature_threshold
 
 
+def _controller_config_from_indexed_env(env: Mapping[str, str], index: int) -> ControllerConfig:
+    """Build one host config from `*_<index>` env vars, falling back to shared keys.
+
+    The host comes from `IDRAC_HOST_<index>`; the name from `IDRAC_NAME_<index>`
+    or, if unset, the host itself (so multiple hosts stay uniquely named without
+    sharing a single IDRAC_NAME).
+    """
+
+    host = env[f"IDRAC_HOST_{index}"]
+    merged: dict[str, str] = {
+        "IDRAC_HOST": host,
+        "IDRAC_NAME": env.get(f"IDRAC_NAME_{index}", host),
+    }
+    for key in _SHARED_ENV_KEYS:
+        value = env.get(f"{key}_{index}", env.get(key))
+        if value is not None:
+            merged[key] = value
+    return ControllerConfig.from_env(merged)
+
+
 @dataclass(frozen=True)
 class AppConfig:
     """Full controller configuration for one or more independent hosts."""
@@ -208,9 +246,25 @@ class AppConfig:
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "AppConfig":
-        """Build a single-host app config from environment variables."""
+        """Build an app config from environment variables.
 
-        return cls(hosts=(ControllerConfig.from_env(env),))
+        Single host: use the plain `IDRAC_*` variables. Multiple hosts in one
+        process: define `IDRAC_HOST_1`, `IDRAC_HOST_2`, ... and override any
+        setting per host with a `_<N>` suffix (e.g. `FAN_SPEED_2`); the plain,
+        un-suffixed variables act as shared defaults for every host.
+        """
+
+        source = environ if env is None else env
+        indices = sorted(
+            int(match.group(1))
+            for key in source
+            if (match := re.fullmatch(r"IDRAC_HOST_(\d+)", key))
+        )
+        if not indices:
+            return cls(hosts=(ControllerConfig.from_env(source),))
+
+        hosts = tuple(_controller_config_from_indexed_env(source, index) for index in indices)
+        return cls(hosts=hosts)
 
     @classmethod
     def from_mapping(cls, data: Mapping[str, object]) -> "AppConfig":

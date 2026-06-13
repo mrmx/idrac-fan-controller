@@ -149,12 +149,37 @@ docker run -d \
 ```
 
 `MAX_FAN_SPEED_STEP` and `SAFETY_HYSTERESIS` smooth fan transitions and are enabled
-by default. The `compose.example.yml` file shows the same setup as Compose, one
-service per server. See [Parameters](#parameters) for every variable.
+by default. See [Parameters](#parameters) for every variable.
 
 `--stop-timeout 30` (or `stop_grace_period: 30s` in Compose) gives the graceful
 shutdown time to restore Dell default dynamic fan control before Docker sends
 `SIGKILL`.
+
+#### Multiple hosts in one container
+
+To manage several iDRAC hosts from a single container (one process, lower memory
+than one container per host), define `IDRAC_HOST_1`, `IDRAC_HOST_2`, ... Every
+plain, un-suffixed variable is a shared default; append `_<N>` to override a
+setting for one host:
+
+```bash
+docker run -d --name idrac-fan-controller \
+  --restart=unless-stopped --network host --stop-timeout 30 \
+  -e IDRAC_USERNAME=fan_controller \
+  -e FAN_SPEED=10 -e HIGH_FAN_SPEED=32 \
+  -e CPU_TEMPERATURE_THRESHOLD=80 \
+  -e CPU_TEMPERATURE_THRESHOLD_FOR_FAN_SPEED_INTERPOLATION=50 \
+  -e CHECK_INTERVAL=5 -e MAX_FAN_SPEED_STEP=2 -e SAFETY_HYSTERESIS=6 \
+  -e IDRAC_HOST_1=10.0.90.170 -e IDRAC_NAME_1=R720XD -e IDRAC_PASSWORD_1=change-me \
+  -e IDRAC_HOST_2=10.0.90.171 -e IDRAC_NAME_2=R740XD -e IDRAC_PASSWORD_2=change-me \
+  -e FAN_SPEED_2=8 \
+  ghcr.io/mrmx/idrac-fan-controller:latest \
+  run --apply
+```
+
+Each host is scheduled independently, so a failing iDRAC does not block the others.
+If `IDRAC_NAME_<N>` is omitted, the host address is used as the name. The
+`compose.example.yml` file shows this single-container, multi-host setup as Compose.
 
 ### Configure with a TOML file (multi-host)
 
