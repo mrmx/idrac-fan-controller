@@ -36,26 +36,8 @@ services:
       IDRAC_HOST_1: 10.0.90.170
       IDRAC_NAME_1: R720XD
       IDRAC_PASSWORD_1: ${R720XD_IDRAC_PASSWORD:?set R720XD_IDRAC_PASSWORD in .env}
-      # Host 2 (with a per-host fan_speed override)
+      # Host 2 — append _2 to override any shared default for this host
       IDRAC_HOST_2: 10.0.90.171
       IDRAC_NAME_2: R740XD
       IDRAC_PASSWORD_2: ${R740XD_IDRAC_PASSWORD:?set R740XD_IDRAC_PASSWORD in .env}
-
-  # Local host IPMI instead of LAN: omit IDRAC_HOST* and expose the device.
-  # Enable with: docker compose -f compose.example.yml --profile local-ipmi up -d local
-  local:
-    image: ghcr.io/mrmx/idrac-fan-controller:latest
-    build: .
-    container_name: idrac-fan-local
-    profiles: ["local-ipmi"]
-    restart: unless-stopped
-    stop_grace_period: 30s
-    command: ["run", "--apply"]
-    environment:
-      IDRAC_NAME: local
-      FAN_SPEED: 10
-      HIGH_FAN_SPEED: 32
-      CPU_TEMPERATURE_THRESHOLD: 80
-      CHECK_INTERVAL: 5
-    devices:
-      - /dev/ipmi0:/dev/ipmi0:rw
+      FAN_SPEED_2: 8

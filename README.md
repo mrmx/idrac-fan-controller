@@ -224,16 +224,10 @@ docker run -d \
   run --config /config/config.toml --apply
 ```
 
-Use Docker Compose (one service per host, configured by environment variables):
+Use Docker Compose (one container managing both hosts via environment variables):
 
 ```bash
 docker compose -f compose.example.yml up -d
-```
-
-Use the local IPMI compose profile:
-
-```bash
-docker compose -f compose.example.yml --profile local-ipmi up -d local
 ```
 
 ## Publishing Docker Images
