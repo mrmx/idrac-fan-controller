@@ -416,4 +416,10 @@ Keep real `config.toml`, `.env`, and other credential-bearing files out of Git. 
 
 ## License
 
-License metadata is currently set in `pyproject.toml`. Review the final license before publishing the repository.
+Released under the [MIT License](LICENSE).
+
+This project is an independent Python reimplementation inspired by the Bash project
+[`7Adrian/Dell_iDRAC_fan_controller_Docker_with_line_interpolation`](https://github.com/7Adrian/Dell_iDRAC_fan_controller_Docker_with_line_interpolation)
+(itself derived from tigerblue77's original work). No source code was copied; only the
+underlying idea of low-noise fan control with linear interpolation is shared. Credit to
+the original authors for the concept.
