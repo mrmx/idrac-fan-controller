@@ -28,6 +28,10 @@ It was created as a Python rewrite inspired by the Bash project [`7Adrian/Dell_i
 - Dry-run and apply modes.
 - Bounded real-world tests with `--max-cycles`.
 - Independent continuous scheduling per host, so a failing iDRAC does not block other hosts.
+- Stateful control that sends IPMI commands only when the desired fan state changes.
+- Graceful shutdown that restores Dell default dynamic fan control on `SIGINT`/`SIGTERM`.
+- iDRAC password passed to `ipmitool` through the environment (`-E`), never on the command line.
+- Optional third-party PCIe card cooling response override for Gen 13 and older.
 - Unit-tested parser and control logic.
 
 ## Requirements
@@ -119,6 +123,41 @@ Or build it locally:
 docker build -t idrac-fan-controller:latest .
 ```
 
+### Configure with environment variables (recommended for Docker)
+
+Every setting is configurable through environment variables, so a single host needs
+no config file at all. Run one container per iDRAC host:
+
+```bash
+docker run -d \
+  --name idrac-fan-r740xd \
+  --restart=unless-stopped \
+  --stop-timeout 30 \
+  -e IDRAC_NAME=R740XD \
+  -e IDRAC_HOST=10.0.90.171 \
+  -e IDRAC_USERNAME=fan_controller \
+  -e IDRAC_PASSWORD=change-me \
+  -e FAN_SPEED=10 \
+  -e HIGH_FAN_SPEED=32 \
+  -e CPU_TEMPERATURE_THRESHOLD=80 \
+  -e CPU_TEMPERATURE_THRESHOLD_FOR_FAN_SPEED_INTERPOLATION=50 \
+  -e CHECK_INTERVAL=5 \
+  -e MAX_FAN_SPEED_STEP=2 \
+  -e SAFETY_HYSTERESIS=6 \
+  ghcr.io/mrmx/idrac-fan-controller:latest \
+  run --apply
+```
+
+`MAX_FAN_SPEED_STEP` and `SAFETY_HYSTERESIS` smooth fan transitions and are enabled
+by default. The `compose.example.yml` file shows the same setup as Compose, one
+service per server. See [Parameters](#parameters) for every variable.
+
+`--stop-timeout 30` (or `stop_grace_period: 30s` in Compose) gives the graceful
+shutdown time to restore Dell default dynamic fan control before Docker sends
+`SIGKILL`.
+
+### Configure with a TOML file (multi-host)
+
 Validate configuration:
 
 ```bash
@@ -160,16 +199,16 @@ docker run -d \
   run --config /config/config.toml --apply
 ```
 
-Use Docker Compose:
+Use Docker Compose (one service per host, configured by environment variables):
 
 ```bash
-docker compose -f compose.example.yml up -d idrac-fan-controller
+docker compose -f compose.example.yml up -d
 ```
 
 Use the local IPMI compose profile:
 
 ```bash
-docker compose -f compose.example.yml --profile local-ipmi up -d idrac-fan-controller-local
+docker compose -f compose.example.yml --profile local-ipmi up -d local
 ```
 
 ## Publishing Docker Images
@@ -247,21 +286,26 @@ PYTHONPATH=src python3 -m idrac_fan_controller run --config config.toml --apply 
 
 ## Parameters
 
-### TOML Parameters
+### Parameters
 
-| TOML key | Legacy env var | Default | Description |
+Every setting can be provided as a TOML key (multi-host file) or as an environment
+variable (single host, ideal for Docker). The two forms are equivalent.
+
+| TOML key | Env var | Default | Description |
 | --- | --- | --- | --- |
 | `name` | `IDRAC_NAME` | `default` | Unique host name used in console output. |
 | `idrac_host` | `IDRAC_HOST` | `local` | `local` or a remote iDRAC host/IP address. |
 | `idrac_username` | `IDRAC_USERNAME` | `root` | iDRAC username for remote mode. |
-| `idrac_password` | `IDRAC_PASSWORD` | `calvin` | iDRAC password for remote mode. |
+| `idrac_password` | `IDRAC_PASSWORD` | `calvin` | iDRAC password for remote mode. Passed to `ipmitool` via the environment (`-E`), never on the command line. |
 | `fan_speed` | `FAN_SPEED` | `5` | Base fan speed, decimal percent or hex string such as `"0x0a"`. |
 | `high_fan_speed` | `HIGH_FAN_SPEED` | `40` | Upper fan speed used by interpolation. |
 | `cpu_temperature_threshold` | `CPU_TEMPERATURE_THRESHOLD` | `60` | Safety threshold where Dell default dynamic fan control is selected. |
 | `interpolation_temperature_threshold` | `CPU_TEMPERATURE_THRESHOLD_FOR_FAN_SPEED_INTERPOLATION` | `50` | Lower temperature where interpolation begins. |
 | `check_interval_seconds` | `CHECK_INTERVAL` | `60` | Seconds between checks for each host. |
-| `disable_third_party_pcie_cooling_response` | `DISABLE_THIRD_PARTY_PCIE_CARD_DELL_DEFAULT_COOLING_RESPONSE` | `false` | Planned compatibility option for older Dell generations. |
-| `keep_third_party_pcie_cooling_response_state_on_exit` | `KEEP_THIRD_PARTY_PCIE_CARD_COOLING_RESPONSE_STATE_ON_EXIT` | `false` | Planned exit behavior option for older Dell generations. |
+| `max_fan_speed_step` | `MAX_FAN_SPEED_STEP` | `5` | Maximum fan speed change (percent) applied per cycle, so spin-up/spin-down is gradual. `0` disables the limit. |
+| `safety_hysteresis` | `SAFETY_HYSTERESIS` | `5` | Degrees the temperature must drop below `cpu_temperature_threshold` before leaving Dell default, so fans do not oscillate in and out of Dell's auto mode at the boundary. `0` disables hysteresis. |
+| `disable_third_party_pcie_cooling_response` | `DISABLE_THIRD_PARTY_PCIE_CARD_DELL_DEFAULT_COOLING_RESPONSE` | `false` | Disable the Dell default cooling response to third-party PCIe cards (Gen 13 and older). Sent once on startup. |
+| `keep_third_party_pcie_cooling_response_state_on_exit` | `KEEP_THIRD_PARTY_PCIE_CARD_COOLING_RESPONSE_STATE_ON_EXIT` | `false` | Keep the disabled PCIe cooling response on shutdown instead of restoring it. |
 
 ### Interpolation Example
 
@@ -337,6 +381,17 @@ Use dry-run mode before applying fan changes:
 ```bash
 PYTHONPATH=src python3 -m idrac_fan_controller run-once --config config.toml
 ```
+
+When run continuously with `--apply`, the controller installs `SIGINT`/`SIGTERM`
+handlers and, on shutdown, restores Dell default dynamic fan control on every host
+left under manual control (and re-enables the third-party PCIe cooling response
+unless `keep_third_party_pcie_cooling_response_state_on_exit` is set). This means a
+`docker stop`, `Ctrl-C`, or `systemctl stop` hands cooling back to the iDRAC instead
+of leaving fans pinned at a low manual speed. A `SIGKILL` (`kill -9`) bypasses this,
+so prefer a graceful stop.
+
+The iDRAC password is passed to `ipmitool` through the `IPMI_PASSWORD` environment
+variable (`-E`), so it does not appear in the host process listing (`ps`).
 
 Keep real `config.toml`, `.env`, and other credential-bearing files out of Git. `config.example.toml` is the publishable example.
 

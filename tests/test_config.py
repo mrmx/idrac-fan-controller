@@ -14,6 +14,9 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(config.fan_speed, FanSpeed(5))
         self.assertEqual(config.high_fan_speed, FanSpeed(40))
         self.assertTrue(config.interpolation_enabled)
+        # Smoothing is enabled by default.
+        self.assertEqual(config.max_fan_speed_step, 5)
+        self.assertEqual(config.safety_hysteresis, 5)
 
     def test_loads_env_values(self) -> None:
         config = ControllerConfig.from_env(
@@ -26,6 +29,8 @@ class ConfigTest(unittest.TestCase):
                 "CPU_TEMPERATURE_THRESHOLD": "70",
                 "CPU_TEMPERATURE_THRESHOLD_FOR_FAN_SPEED_INTERPOLATION": "30",
                 "CHECK_INTERVAL": "3",
+                "MAX_FAN_SPEED_STEP": "2",
+                "SAFETY_HYSTERESIS": "8",
                 "DISABLE_THIRD_PARTY_PCIE_CARD_DELL_DEFAULT_COOLING_RESPONSE": "true",
                 "KEEP_THIRD_PARTY_PCIE_CARD_COOLING_RESPONSE_STATE_ON_EXIT": "yes",
             }
@@ -37,6 +42,8 @@ class ConfigTest(unittest.TestCase):
         self.assertEqual(config.cpu_temperature_threshold, 70)
         self.assertEqual(config.interpolation_temperature_threshold, 30)
         self.assertEqual(config.check_interval_seconds, 3)
+        self.assertEqual(config.max_fan_speed_step, 2)
+        self.assertEqual(config.safety_hysteresis, 8)
         self.assertTrue(config.disable_third_party_pcie_cooling_response)
         self.assertTrue(config.keep_third_party_pcie_cooling_response_state_on_exit)
 
@@ -52,6 +59,14 @@ class ConfigTest(unittest.TestCase):
     def test_rejects_high_speed_lower_than_low_speed(self) -> None:
         with self.assertRaises(ValueError):
             ControllerConfig.from_env({"FAN_SPEED": "50", "HIGH_FAN_SPEED": "10"})
+
+    def test_rejects_negative_max_fan_speed_step(self) -> None:
+        with self.assertRaises(ValueError):
+            ControllerConfig(max_fan_speed_step=-1)
+
+    def test_rejects_hysteresis_not_below_safety_threshold(self) -> None:
+        with self.assertRaises(ValueError):
+            ControllerConfig(cpu_temperature_threshold=60, safety_hysteresis=60)
 
     def test_parse_bool(self) -> None:
         self.assertTrue(parse_bool("on"))

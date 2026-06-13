@@ -69,6 +69,8 @@ class ControllerConfig:
     cpu_temperature_threshold: int = 60
     interpolation_temperature_threshold: int = 50
     check_interval_seconds: int = 60
+    max_fan_speed_step: int = 5
+    safety_hysteresis: int = 5
     disable_third_party_pcie_cooling_response: bool = False
     keep_third_party_pcie_cooling_response_state_on_exit: bool = False
 
@@ -92,6 +94,12 @@ class ControllerConfig:
             )
         if self.high_fan_speed.percent < self.fan_speed.percent:
             raise ValueError("HIGH_FAN_SPEED must be greater than or equal to FAN_SPEED")
+        if self.max_fan_speed_step < 0:
+            raise ValueError("MAX_FAN_SPEED_STEP cannot be negative")
+        if self.safety_hysteresis < 0:
+            raise ValueError("SAFETY_HYSTERESIS cannot be negative")
+        if self.safety_hysteresis >= self.cpu_temperature_threshold:
+            raise ValueError("SAFETY_HYSTERESIS must be less than CPU_TEMPERATURE_THRESHOLD")
 
     @classmethod
     def from_env(cls, env: Mapping[str, str] | None = None) -> "ControllerConfig":
@@ -112,6 +120,8 @@ class ControllerConfig:
                 50,
             ),
             check_interval_seconds=_parse_int_env(source, "CHECK_INTERVAL", 60),
+            max_fan_speed_step=_parse_int_env(source, "MAX_FAN_SPEED_STEP", 5),
+            safety_hysteresis=_parse_int_env(source, "SAFETY_HYSTERESIS", 5),
             disable_third_party_pcie_cooling_response=_parse_bool_env(
                 source,
                 "DISABLE_THIRD_PARTY_PCIE_CARD_DELL_DEFAULT_COOLING_RESPONSE",
@@ -155,6 +165,14 @@ class ControllerConfig:
             check_interval_seconds=_parse_int(
                 merged.get("check_interval_seconds", 60),
                 "check_interval_seconds",
+            ),
+            max_fan_speed_step=_parse_int(
+                merged.get("max_fan_speed_step", 5),
+                "max_fan_speed_step",
+            ),
+            safety_hysteresis=_parse_int(
+                merged.get("safety_hysteresis", 5),
+                "safety_hysteresis",
             ),
             disable_third_party_pcie_cooling_response=parse_bool(
                 merged.get("disable_third_party_pcie_cooling_response", False)

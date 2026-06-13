@@ -150,15 +150,23 @@ def main(argv: list[str] | None = None) -> int:
         app_config = load_app_config(args.config)
         hosts = app_config.hosts if args.host is None else (app_config.get_host(args.host),)
         exit_code = 0
-        for result in run_hosts_continuously(
+        runner = run_hosts_continuously(
             hosts,
             apply=args.apply,
             ipmi_timeout_seconds=args.ipmi_timeout,
             max_cycles=args.max_cycles,
-        ):
-            print(format_host_run_result(result), flush=True)
-            if not result.success:
-                exit_code = 1
+        )
+        try:
+            for result in runner:
+                print(format_host_run_result(result), flush=True)
+                if not result.success:
+                    exit_code = 1
+        except KeyboardInterrupt:
+            # Closing the generator runs its shutdown cleanup, which restores
+            # Dell default dynamic fan control on every host left in manual mode.
+            runner.close()
+            if args.apply:
+                print("Received shutdown signal; restored Dell default fan control.", flush=True)
         return exit_code
 
     parser.error(f"unknown command: {args.command}")

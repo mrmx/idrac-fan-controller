@@ -1,21 +1,68 @@
-services:
-  idrac-fan-controller:
-    build: .
-    image: ghcr.io/mrmx/idrac-fan-controller:latest
-    container_name: idrac-fan-controller
-    restart: unless-stopped
-    command: ["run", "--config", "/config/config.toml", "--apply"]
-    volumes:
-      - ./config.toml:/config/config.toml:ro
+# Env-driven deployment: one container per iDRAC host, configured entirely
+# through environment variables. No config file mount is required.
+#
+# Put the passwords in a .env file next to this compose file (it is gitignored):
+#   R720XD_IDRAC_PASSWORD=...
+#   R740XD_IDRAC_PASSWORD=...
+#
+# Start:   docker compose -f compose.example.yml up -d
+# Stop:    docker compose -f compose.example.yml down   (graceful: restores Dell
+#          default dynamic fan control on shutdown — see stop_grace_period)
 
-  idrac-fan-controller-local:
-    build: .
-    image: ghcr.io/mrmx/idrac-fan-controller:latest
-    container_name: idrac-fan-controller-local
-    restart: unless-stopped
+x-fan-defaults: &fan-defaults
+  image: ghcr.io/mrmx/idrac-fan-controller:latest
+  build: .
+  restart: unless-stopped
+  # Give the graceful shutdown enough time to hand cooling back to the iDRAC
+  # before Docker escalates to SIGKILL.
+  stop_grace_period: 30s
+
+services:
+  r720xd:
+    <<: *fan-defaults
+    container_name: idrac-fan-r720xd
+    environment:
+      IDRAC_NAME: R720XD
+      IDRAC_HOST: 10.0.90.170
+      IDRAC_USERNAME: fan_controller
+      IDRAC_PASSWORD: ${R720XD_IDRAC_PASSWORD:?set R720XD_IDRAC_PASSWORD in .env}
+      FAN_SPEED: 10
+      HIGH_FAN_SPEED: 32
+      CPU_TEMPERATURE_THRESHOLD: 80
+      CPU_TEMPERATURE_THRESHOLD_FOR_FAN_SPEED_INTERPOLATION: 50
+      CHECK_INTERVAL: 5
+      MAX_FAN_SPEED_STEP: 2
+      SAFETY_HYSTERESIS: 6
+
+  r740xd:
+    <<: *fan-defaults
+    container_name: idrac-fan-r740xd
+    environment:
+      IDRAC_NAME: R740XD
+      IDRAC_HOST: 10.0.90.171
+      IDRAC_USERNAME: fan_controller
+      IDRAC_PASSWORD: ${R740XD_IDRAC_PASSWORD:?set R740XD_IDRAC_PASSWORD in .env}
+      FAN_SPEED: 10
+      HIGH_FAN_SPEED: 32
+      CPU_TEMPERATURE_THRESHOLD: 80
+      CPU_TEMPERATURE_THRESHOLD_FOR_FAN_SPEED_INTERPOLATION: 50
+      CHECK_INTERVAL: 5
+      MAX_FAN_SPEED_STEP: 2
+      SAFETY_HYSTERESIS: 6
+
+  # Local host IPMI instead of LAN: omit IDRAC_HOST (defaults to "local") and
+  # expose the device. Enable with:
+  #   docker compose -f compose.example.yml --profile local-ipmi up -d local
+  local:
+    <<: *fan-defaults
+    container_name: idrac-fan-local
     profiles: ["local-ipmi"]
-    command: ["run", "--config", "/config/config.toml", "--apply"]
-    volumes:
-      - ./config.toml:/config/config.toml:ro
+    environment:
+      IDRAC_NAME: local
+      FAN_SPEED: 10
+      HIGH_FAN_SPEED: 32
+      CPU_TEMPERATURE_THRESHOLD: 80
+      CPU_TEMPERATURE_THRESHOLD_FOR_FAN_SPEED_INTERPOLATION: 50
+      CHECK_INTERVAL: 5
     devices:
       - /dev/ipmi0:/dev/ipmi0:rw
